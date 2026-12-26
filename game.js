@@ -17508,6 +17508,11 @@ async function main() {
     }
   }
   for (let i2 = 0; i2 < 90; i2++) phys.step();
+  envRT = pmrem.fromCubemap(probeRT.texture);
+  scene.environment = envRT.texture;
+  renderer.setRenderTarget(probeRT, 0);
+  await renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(null);
   update(0.016);
   sky.step(true);
   capture();
