@@ -8359,7 +8359,7 @@ function surf(mat, o2 = {}) {
         float gk = max(snowK, max(wet*up*0.06, uDew*sky*up*0.12*${F2(o2.dew ?? 0.35)}));
         if(gk > 0.02 && length(vViewPosition) < 9.0){ vec3 cell = floor(vWPos*260.0); float s = h21(cell.xz + cell.y*7.0);
           float tw = step(0.985, s) * step(0.5, h21(cell.xz*1.7 + floor(V.xz*14.0)));
-          outgoingLight += (uSunCol*1.6+vec3(0.25,0.3,0.4)) * tw * gk * 1.8; }
+          outgoingLight += (uSunCol*1.6+vec3(0.25,0.3,0.4)) * tw * gk * 0.6; }
         // dew beads
         if(uDew > 0.01 && sky > 0.5){ vec2 c = floor(wuv*120.0); vec2 f = fract(wuv*120.0)-0.5-(h22(c)-0.5)*0.4;
           float bead = smoothstep(0.22,0.05,length(f))*step(0.82,h21(c+5.0))*uDew*${F2(o2.dew ?? 0.35)};
@@ -11515,7 +11515,7 @@ async function loadAssets(renderer, onProgress) {
   let done = 0;
   const failed = [];
   const extra = ["man_body", "man_head", "man_body_n", "man_head_n", "man_hair.webp", "dog", "dog_b", "hen"];
-  const total = names.length + sets.length * 4 + extra.length;
+  const total = names.length + sets.length * 4 + extra.length + 2;
   const tick = () => onProgress(++done / total);
   const load = async (loader, url, set) => {
     try {
@@ -11573,6 +11573,12 @@ async function loadAssets(renderer, onProgress) {
     t2.wrapS = t2.wrapT = RepeatWrapping;
     if (!/_n$|_b$/.test(n2)) t2.colorSpace = SRGBColorSpace;
     tex[n2.split(".")[0]] = t2;
+  }));
+  for (const n2 of ["sky", "moon"]) jobs.push(load(tl, `t/${n2}.jpg`, (t2) => {
+    t2.wrapS = RepeatWrapping;
+    t2.minFilter = LinearFilter;
+    t2.generateMipmaps = false;
+    tex[n2] = t2;
   }));
   await Promise.all(jobs);
   const heights = {};
@@ -12194,12 +12200,8 @@ function buildWorld(assets, phys, quality) {
       for (const xx of [x0 + 0.3, x1 - 0.3]) box(0.16, 0.035, 0.18, M2.rust, xx, h2 - 0.155, zz, { solid: false, bevel: 8e-3 });
     }
     for (let x2 = x0 - 0.3, i2 = 0; x2 < x1 + 0.4; x2 += 0.82, i2++) {
-      const gap = x2 > -9.6 && x2 < -8.6;
       const sheet = (a2, b2) => box(0.86, 0.03, b2 - a2, M2.roof, x2 + 0.41, h2 + 0.1 + i2 % 2 * 0.022, (a2 + b2) / 2, { uv: 0.6, solid: false, bevel: 6e-3, rot: [(hash2(i2, 2) - 0.5) * 0.012, (hash2(i2, 6) - 0.5) * 0.014, (hash2(i2, 8) - 0.5) * 0.02] });
-      if (gap) {
-        sheet(z0 - 0.3, 5);
-        sheet(6.1, z1 + 0.3);
-      } else sheet(z0 - 0.3, z1 + 0.3 + hash2(i2, 1) * 0.08);
+      sheet(z0 - 0.3, z1 + 0.3 + hash2(i2, 1) * 0.08);
     }
     for (let i2 = 0; i2 < 6; i2++) box(0.05, 2.22, 0.26, M2.plank, x1 + 0.2 + i2 % 2 * 4e-3, 1.13, 5.95 + i2 * 0.28, { solid: false, rot: [8e-3, 0.03, 0], bevel: 0.01 });
     for (const y2 of [0.45, 1.8]) {
@@ -12222,7 +12224,7 @@ function buildWorld(assets, phys, quality) {
           diffuseColor.rgb *= (0.8 + 0.4*fbm(vWPos.xz*5.0)) * (1.0 - 0.5*crack);
           // old repairs: ragged patches of newer, darker cement with a lip round the edge
           float mend = fbm(vWPos.xz*1.3 + 3.0) + (vnoise(vWPos.xz*17.0) - 0.5)*0.05;
-          diffuseColor.rgb *= 1.0 - 0.28*smoothstep(0.6, 0.615, mend) + 0.18*(smoothstep(0.585, 0.6, mend) - smoothstep(0.6, 0.615, mend)); }`);
+          diffuseColor.rgb *= 1.0 - 0.1*smoothstep(0.6, 0.615, mend) + 0.07*(smoothstep(0.585, 0.6, mend) - smoothstep(0.6, 0.615, mend)); }`);
     };
     cm.customProgramCacheKey = () => key() + "crack";
     materials.add(cm);
@@ -12240,6 +12242,20 @@ function buildWorld(assets, phys, quality) {
       m2.roughness = Math.min(m2.roughness, 0.1);
     }
     const leafy = /leaves|grass|fern|dandelion|bristles/i.test(m2.name);
+    if (/clock_glass/.test(m2.name)) {
+      m2.transparent = true;
+      m2.opacity = 0.08;
+      m2.depthWrite = false;
+      m2.roughness = 0.06;
+    }
+    if (/artwork/.test(m2.name)) {
+      m2.color.setScalar(2.6);
+      m2.roughness = 0.95;
+      m2.roughnessMap = null;
+      m2.metalness = 0;
+      m2.metalnessMap = null;
+      m2.envMapIntensity = 0.3;
+    }
     if (leafy || m2.alphaTest > 0 || m2.transparent && /grass|leaves|bristle|cork|ftero|intertwine|water|wire/.test(m2.name)) {
       m2.transparent = false;
       m2.depthWrite = true;
@@ -12654,67 +12670,54 @@ function interiorWindow(w2, h2, seed2) {
 }
 
 // src/sky.js
-function makeSky(renderer, size = 512) {
+function makeSky(renderer, size = 512, pano, moon) {
   const scene = new Scene();
   const mat = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    uniforms: { sunDir: U2.sunDir, off: U2.cloudOffset, over: { value: 0 }, clear: { value: 0 } },
+    uniforms: { sunDir: U2.sunDir, off: U2.cloudOffset, over: { value: 0 }, clear: { value: 0 }, pano: { value: pano }, moon: { value: moon } },
     vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-    fragmentShader: `varying vec3 vDir; uniform vec3 sunDir; uniform vec2 off; uniform float over, clear; ${NOISE}
-    vec3 atmosphere(vec3 d){
-      float y = max(d.y, 0.0);
-      float mu = dot(d, sunDir);
-      float opt = 1.0/(y + 0.09);
-      float sunOpt = 1.0/(max(sunDir.y,0.0) + 0.07);
-      vec3 beta = vec3(5.8,13.5,33.1)*0.0062;
-      vec3 sunLight = exp(-beta*sunOpt*0.85);
-      vec3 ray = beta*(0.75*(1.0+mu*mu))*opt*sunLight*0.62 + vec3(0.012,0.028,0.085)*(1.0-exp(-opt*0.5));
-      ray *= exp(-beta*opt*0.12);
-      // ozone soaks up orange overhead, which keeps twilight blue
-      ray *= exp(-vec3(0.065,0.188,0.008)*sunOpt*0.12);
-      float g = 0.76;
-      float mie = (1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5);
-      return ray + sunLight*mie*0.035*(1.0-exp(-opt*0.35));
-    }
-    float density(vec3 p){
-      float h = (p.y-1.0)/0.45;
-      float base = fbm(p.xz*0.85 + off*6.0) + 0.35*fbm(p.xz*3.1 - off*9.0 + p.y*4.0) - 0.17;
-      return clamp((base - 0.56 + over*0.34 - clear*0.14)*3.2, 0.0, 1.0) * smoothstep(0.0,0.3,h) * smoothstep(1.0,0.55,h);
+    fragmentShader: `varying vec3 vDir; uniform vec3 sunDir; uniform vec2 off; uniform float over, clear; uniform sampler2D pano, moon; ${NOISE}
+    const float TAU = 6.28318530718;
+    vec3 photo(vec3 d, float turn){
+      float u = atan(d.z, d.x)/TAU + 0.5 + turn;
+      float v = 1.0 - acos(clamp(d.y, -0.01, 1.0)) / (TAU*0.5) * (2048.0/1040.0);
+      vec3 c = pow(texture2D(pano, vec2(fract(u), max(v, 0.001))).rgb, vec3(2.2));
+      return c / (1.0 - min(c, vec3(0.992)));
     }
     void main(){
       vec3 d = normalize(vDir);
-      vec3 col = atmosphere(d);
-      float mu = dot(d, sunDir);
-      col += vec3(18.0,9.5,3.8) * smoothstep(0.99985,0.99994,mu) * step(0.0,d.y);
-      if (d.y > 0.02) {
-        float t0 = 1.0/d.y, t1 = 1.45/d.y;
-        float dt = min((t1-t0)/18.0, 0.22);
-        float T = 1.0; vec3 acc = vec3(0.0);
-        float t = t0 + dt*h21(d.xz*917.0);
-        vec3 lit = vec3(1.5,0.66,0.3), shade = atmosphere(vec3(0.0,1.0,0.0))*1.6 + vec3(0.06,0.045,0.07);
-        for(int i=0;i<18;i++){
-          vec3 p = d*t; float den = density(p);
-          if(den>0.01){
-            float sh = density(p + sunDir*0.12) + density(p + sunDir*0.3);
-            float light = exp(-sh*1.6);
-            vec3 c = mix(shade, lit, light) + lit * pow(max(mu,0.0),8.0) * (1.0-den) * 2.2;
-            float a = 1.0 - exp(-den*dt*11.0);
-            acc += T*a*c; T *= 1.0-a;
-          }
-          t += dt;
-        }
-        float fade = smoothstep(0.02,0.2,d.y);
-        col = mix(col, col*T + acc, fade);
-      }
+      float turn = 0.604736 - (atan(sunDir.z, sunDir.x)/TAU + 0.5) + off.x*0.004;
+      vec3 col = photo(d, turn);
+      // late in the day the top of the sky deepens to blue and the low sky turns gold
+      float late = smoothstep(0.29, 0.04, sunDir.y), high = smoothstep(0.0, 0.7, d.y);
+      float mu = dot(d, sunDir), toSun = pow(max(mu, 0.0), 3.0);
+      vec3 grade = mix(mix(vec3(0.62,0.52,0.54), vec3(1.0,0.62,0.36), toSun), vec3(0.14,0.23,0.5), high);
+      col *= grade * 0.42 * mix(1.0, 0.85, late);
+      col = min(col, vec3(14.0));
       // overcast, then stars and a moon as the light goes
       float grey = dot(col, vec3(0.3,0.5,0.2));
       col = mix(col, vec3(grey)*vec3(0.75,0.82,0.95)*0.75, over*0.85);
       float night = smoothstep(0.17, 0.05, sunDir.y)*(1.0-over);
-      vec3 md = normalize(vec3(0.55,0.5,-0.65)); float mm = dot(d, md);
-      col += vec3(1.3,1.35,1.5)*smoothstep(0.99975,0.99982,mm)*(0.7+0.3*vnoise(d.xz*180.0))*(0.25+0.75*night) + vec3(0.12,0.14,0.2)*pow(max(mm,0.0),600.0)*night;
-      vec2 sc = floor(d.xz/(d.y+0.4)*240.0);
-      col += vec3(0.34,0.38,0.5)*step(0.9988,h21(sc))*night*smoothstep(0.08,0.45,d.y);
+      vec3 md = normalize(vec3(0.55,0.5,-0.65));
+      vec3 mx = normalize(cross(md, vec3(0.0,1.0,0.0))), my = cross(mx, md);
+      vec2 q = vec2(dot(d,mx), dot(d,my)) / 0.021;
+      float r2 = dot(q,q);
+      if (dot(d,md) > 0.0) {
+        if (r2 < 1.0) {
+          vec3 n = vec3(q, sqrt(1.0-r2));
+          vec2 uv = vec2(atan(n.x, n.z)/TAU + 0.5, asin(clamp(n.y,-1.0,1.0))/(TAU*0.5) + 0.5);
+          vec3 rock = pow(texture2D(moon, uv).rgb, vec3(2.2));
+          float lit = smoothstep(-0.15, 0.55, dot(n, normalize(vec3(-0.75,0.12,0.6))));
+          float edge = smoothstep(1.0, 0.93, r2);
+          col = mix(col, col*0.5 + rock*(0.02 + 1.7*lit)*(0.3+0.7*night), edge*(1.0-over));
+        }
+        col += vec3(0.1,0.12,0.18)*pow(max(dot(d,md),0.0), 900.0)*night;
+      }
+      vec2 sc = d.xz/(d.y+0.4)*260.0; vec2 cell = floor(sc);
+      float star = step(0.9984, h21(cell)) * smoothstep(0.32, 0.05, length(fract(sc) - 0.5));
+      float dark = smoothstep(0.14, 0.035, sunDir.y) * (1.0 - smoothstep(0.08, 0.4, dot(col, vec3(0.3,0.5,0.2))));
+      col += vec3(0.34,0.38,0.5)*star*dark*(1.0-over)*smoothstep(0.08,0.45,d.y)*(0.4+1.2*h21(cell+7.0));
       if (d.y < 0.0) col = mix(col, vec3(0.05,0.04,0.03), smoothstep(0.0,-0.15,d.y));
       gl_FragColor = vec4(col, 1.0);
     }`
@@ -12811,7 +12814,7 @@ function makePost(renderer, reversed) {
       if(i>=steps) break;
       vec3 p = ro+rd*t;
       float inside = step(-13.0,p.x)*step(p.x,-4.0)*step(1.0,p.z)*step(p.z,10.0)*step(p.y,3.2);
-      float den = (0.010 + 0.045*inside + thick*(1.0-inside)) * dust(p) * exp(-max(p.y,0.0)*0.22);
+      float den = (0.010 + 0.016*inside + thick*(1.0-inside)) * dust(p) * exp(-max(p.y,0.0)*0.22);
       vec4 sc = shadowMat*vec4(p,1.0); sc.xyz/=sc.w;
       // beyond the shadow map: assume open sky high up, shade down low, and blend so no edge shows
       float open = smoothstep(1.0, 6.0, p.y)*(1.0-inside), edge = smoothstep(0.0, 0.18, min(min(sc.x,1.0-sc.x), min(sc.y,1.0-sc.y)));
@@ -15387,11 +15390,12 @@ function makeSecrets({ THREE, W: W2, phys, scene, camera, hens, audio, fx, duck,
       duck.size.copy(duckSize).multiplyScalar(st.duckS);
       duck.body.wakeUp();
     }
-    if (duck && st.duckS > 1.05) {
-      const p2 = duck.body.translation(), y2 = level + duckR * st.duckS * 0.72 + Math.sin(st.t * 1.3) * 0.025;
-      if (Math.hypot(p2.x - home.x, p2.z - home.z) < 3.5) {
+    if (duck) {
+      const p2 = duck.body.translation(), big = st.duckS > 1.05, y2 = level + duckR * st.duckS * (big ? 0.72 : 0.62) + Math.sin(st.t * 1.3) * (big ? 0.025 : 8e-3);
+      if (Math.hypot(p2.x - home.x, p2.z - home.z) < 1.6 && p2.y < y2 + 0.12) {
+        const v4 = duck.body.linvel(), drag = big ? 0 : 0.98;
         duck.body.setTranslation({ x: p2.x, y: y2, z: p2.z }, true);
-        duck.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        duck.body.setLinvel({ x: v4.x * drag, y: 0, z: v4.z * drag }, true);
         duck.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
         duck.body.setRotation({ x: 0, y: Math.sin(st.t * 0.1), z: 0, w: Math.cos(st.t * 0.1) }, true);
       }
@@ -15981,7 +15985,7 @@ async function main() {
     const d2 = /* @__PURE__ */ new Date(), z2 = (v4) => String(v4).padStart(2, "0");
     $2("stamp").textContent = `${d2.getFullYear()}-${z2(d2.getMonth() + 1)}-${z2(d2.getDate())} ${z2(d2.getHours())}:${z2(d2.getMinutes())}:${z2(d2.getSeconds())}`;
   }, 500);
-  const sky = makeSky(renderer, level === "low" ? 256 : 512);
+  const sky = makeSky(renderer, level === "low" ? 512 : 1024, assets.tex.sky, assets.tex.moon);
   scene.background = sky.texture;
   const sun = new DirectionalLight(16753498, 5.2);
   sun.castShadow = true;
@@ -16152,7 +16156,7 @@ async function main() {
   scene.add(bed);
   const water = new Mesh(
     new PlaneGeometry(2.24, 1.08, 1, 1).rotateX(-Math.PI / 2),
-    new MeshPhysicalMaterial({ color: 661010, roughness: 0.03, metalness: 0, ior: 1.33, transparent: true, opacity: 0.62, envMapIntensity: 1.6 })
+    new MeshPhysicalMaterial({ color: 661010, roughness: 0.03, metalness: 0, ior: 1.33, transparent: true, opacity: 0.84, envMapIntensity: 2.6 })
   );
   water.material.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = U2.time;
@@ -16771,6 +16775,7 @@ async function main() {
     if (e2.code === "Digit0" && tool) {
       ui.notice("In hand", "Nothing", "0");
       tool = null;
+      swing = -1;
       Object.values(tools).forEach((t2) => t2.held.visible = false);
     }
   });
@@ -16780,6 +16785,7 @@ async function main() {
   addEventListener("blur", () => {
     for (const k2 in keys) keys[k2] = false;
     P2.zoom = false;
+    dragging = false;
   });
   const post = makePost(renderer, reversed);
   let Q2 = QUALITY[level];
@@ -16804,6 +16810,7 @@ async function main() {
   }
   function resize() {
     const w2 = innerWidth, h2 = innerHeight;
+    if (!w2 || !h2) return;
     const dpr = Math.min(devicePixelRatio || 1, 1.5);
     let k2 = dpr;
     if (h2 * k2 > Q2.maxH) k2 = Q2.maxH / h2;
@@ -16902,7 +16909,7 @@ async function main() {
     $2("photo").hidden = false;
     $2("photo").textContent = "Photo mode: preparing the ray tracer...";
     try {
-      const mod = await import("./chunk-photo-RC76MGOR.js");
+      const mod = await import("./chunk-photo-BIKMQLJC.js");
       if (!photo) return;
       tracer = await mod.startPhoto(renderer, scene, camera, U2, (p2) => {
         $2("photo").textContent = p2;
@@ -16914,7 +16921,11 @@ async function main() {
   }
   function photoStop() {
     photo = false;
-    tracer?.dispose();
+    try {
+      tracer?.dispose();
+    } catch (e2) {
+      console.warn(e2);
+    }
     tracer = null;
     renderer.setRenderTarget(null);
     $2("photo").hidden = true;
@@ -17178,7 +17189,7 @@ async function main() {
     lit = U2.power.value ? lit < 0 ? 0 : lit + dt : -1;
     const sputter = lit < 0 || lit > 2.4 ? 1 : noise(lit * 13, 8) > 0.62 - lit * 0.16 ? 1 : 0.06;
     for (let i2 = 0; i2 < lamps.length; i2++) if (!lamps[i2].userData.always && lamps[i2] !== tubeLight) lamps[i2].intensity *= sputter < 1 ? 0.45 + sputter * 0.55 : 1;
-    for (const m2 of glow) m2.emissiveIntensity = U2.power.value * 6 * sputter;
+    for (const m2 of glow) m2.emissiveIntensity = U2.power.value * 3.2 * sputter;
     if (U2.power.value) {
       gen.position.set(genAt.x + (Math.random() - 0.5) * 4e-3, genAt.y + Math.random() * 2e-3, genAt.z + (Math.random() - 0.5) * 4e-3);
       gen.rotation.z = Math.sin(U2.time.value * 71) * 35e-4;

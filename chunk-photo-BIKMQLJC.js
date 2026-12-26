@@ -11215,6 +11215,7 @@ async function startPhoto(renderer, scene, camera, U, status) {
     }
     if (!o.isMesh || o.isInstancedMesh || o.geometry.isInstancedBufferGeometry) return;
     for (let p = o; p; p = p.parent) if (p === camera) return;
+    if (!o.layers.test(camera.layers)) return;
     const m2 = conv(o.material);
     if (!m2) return;
     box.setFromObject(o);
@@ -11260,7 +11261,7 @@ async function startPhoto(renderer, scene, camera, U, status) {
   tracer.minSamples = 1;
   const tone = renderer.toneMapping, exp = renderer.toneMappingExposure;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 2.3;
   s.updateMatrixWorld(true);
   tracer.setScene(s, cam);
   let done = false;
@@ -11274,7 +11275,11 @@ async function startPhoto(renderer, scene, camera, U, status) {
     },
     dispose() {
       done = true;
-      tracer.dispose();
+      try {
+        tracer.dispose();
+      } catch (e) {
+        console.warn(e);
+      }
       renderer.toneMapping = tone;
       renderer.toneMappingExposure = exp;
     },
