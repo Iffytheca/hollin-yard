@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Lamps at Hollin Yard</title>
+<meta name="claude:search" content="A first-person 3D game in a walled workshop yard at dusk. Fuel a generator, fix a fuse box and free an iron gate before dark, with a dog, hens and a caretaker. Realistic lighting, physics and recorded sound.">
+<style>
+:root{--amber:#ffbd70;--cream:#f4ebdd;--dim:#bfb2a0;--ease:cubic-bezier(.22,1,.36,1)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0a09;color:var(--cream);font:15px/1.6 "Segoe UI",system-ui,sans-serif;font-weight:300}
+#view canvas{display:block}
+[hidden]{display:none!important}
+.screen{position:fixed;inset:0;display:flex;align-items:center;padding:4vmin 6vw;background:linear-gradient(100deg,rgba(8,6,10,.66),rgba(8,6,10,.18) 60%,rgba(8,6,10,0));transition:opacity .7s var(--ease),visibility .7s}
+.screen[hidden]{display:flex!important;opacity:0;visibility:hidden;pointer-events:none}
+.panel{width:min(470px,100%);max-height:100%;overflow:auto;padding:34px 38px;border-radius:22px;background:linear-gradient(160deg,rgba(40,28,19,.44),rgba(12,9,9,.58));backdrop-filter:blur(22px) saturate(1.3);-webkit-backdrop-filter:blur(22px) saturate(1.3);box-shadow:0 30px 90px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,222,176,.09);scrollbar-width:none;transition:transform .8s var(--ease)}
+.screen[hidden] .panel{transform:translateY(14px)}
+h1{margin:0;font:400 31px/1.25 Georgia,"Times New Roman",serif;letter-spacing:.24em;text-transform:uppercase;color:var(--cream)}
+h1 span{display:block;font-size:13px;letter-spacing:.56em;color:var(--amber);margin-top:6px}
+.rule{width:46px;height:1px;background:var(--amber);box-shadow:0 0 12px var(--amber);margin:18px 0}
+p{margin:0 0 6px;color:var(--dim)}
+.keys{display:grid;grid-template-columns:1fr 1fr;gap:7px 18px;margin:20px 0 4px;font-size:13px;color:var(--dim)}
+.keys div{display:flex;align-items:center;gap:8px;white-space:nowrap}
+kbd{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:23px;padding:0 6px;border-radius:6px;font:600 11px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.06em;color:var(--cream);background:linear-gradient(rgba(255,235,205,.16),rgba(255,235,205,.06));box-shadow:0 2px 0 rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,225,185,.22),0 3px 10px rgba(0,0,0,.35);text-shadow:none}
+button,summary{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.go{margin-top:22px;padding:11px 34px;border-radius:40px;font-size:13px;letter-spacing:.4em;text-transform:uppercase;color:#1d1208;background:var(--amber);font-weight:600;box-shadow:0 0 0 rgba(255,189,112,0);transition:box-shadow .45s var(--ease),transform .45s var(--ease)}
+.go:hover{box-shadow:0 0 34px rgba(255,189,112,.55);transform:translateY(-1px)}
+.go:active{transform:translateY(1px)}
+.picture{display:flex;align-items:center;gap:4px;margin-top:22px;font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:var(--dim)}
+.picture>span{margin-right:12px}
+.picture button{padding:4px 10px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);box-shadow:inset 0 -1px 0 transparent;transition:color .35s var(--ease),box-shadow .35s var(--ease)}
+.picture button:hover{color:var(--cream)}
+.picture button[aria-pressed=true]{color:var(--amber);box-shadow:inset 0 -1px 0 var(--amber)}
+details{margin-top:18px;font-size:12px;color:#998d7d}
+summary{letter-spacing:.3em;text-transform:uppercase;font-size:10px;list-style:none}
+summary::-webkit-details-marker{display:none}
+#menu .paused{display:none}
+#menu.paused .paused{display:block}
+#menu.paused .intro{display:none}
+#track{height:2px;background:rgba(255,230,200,.12);margin-top:8px}
+#bar{height:100%;width:0;background:var(--amber);box-shadow:0 0 10px var(--amber);transition:width .4s var(--ease)}
+#dot{position:fixed;left:50%;top:50%;width:4px;height:4px;transform:translate(-50%,-50%);border-radius:50%;background:rgba(255,244,228,.62);box-shadow:0 0 0 0 rgba(255,189,112,0),0 0 3px rgba(0,0,0,.7);border:0 solid rgba(255,189,112,0);pointer-events:none;opacity:0;transition:width .42s cubic-bezier(.34,1.56,.64,1),height .42s cubic-bezier(.34,1.56,.64,1),background-color .3s var(--ease),border .3s var(--ease),box-shadow .42s var(--ease),opacity .5s var(--ease)}
+#dot.on{width:19px;height:19px;background:rgba(255,244,228,0);border:1.5px solid rgba(255,206,146,.95);box-shadow:0 0 12px 1px rgba(255,170,80,.35),0 0 3px rgba(0,0,0,.6)}
+body.playing #dot{opacity:1}
+#tip{position:fixed;left:50%;top:calc(50% + 30px);display:flex;align-items:center;gap:10px;white-space:nowrap;pointer-events:none;font-size:14px;letter-spacing:.08em;text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 14px rgba(0,0,0,.8);opacity:0;transform:translate(-50%,6px);transition:opacity .3s var(--ease),transform .4s var(--ease)}
+#tip.show{opacity:1;transform:translate(-50%,0)}
+body:not(.playing) #tip,body:not(.playing) #toast{opacity:0}
+#toast{position:fixed;right:28px;bottom:26px;display:flex;align-items:center;gap:12px;pointer-events:none;text-align:right;text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 16px rgba(0,0,0,.8);opacity:0;transform:translateX(14px);transition:opacity .5s var(--ease),transform .6s var(--ease)}
+#toast.show{opacity:1;transform:none}
+#toast em{display:block;font-style:normal;font-size:10px;letter-spacing:.36em;text-transform:uppercase;color:var(--amber)}
+#toast b{display:block;font-weight:300;font-size:17px;letter-spacing:.14em}
+#toast::after{content:"";width:2px;align-self:stretch;background:var(--amber);box-shadow:0 0 10px var(--amber)}
+#photo{position:fixed;left:18px;bottom:18px;padding:8px 14px;border-radius:12px;background:rgba(20,14,10,.55);backdrop-filter:blur(14px);font-size:13px;letter-spacing:.06em}
+@media (max-height:620px){.panel{padding:22px 28px}h1{font-size:24px}.keys{margin-top:12px;gap:4px 14px}.go,.picture{margin-top:14px}}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+#rec{display:none;position:fixed;right:22px;top:18px;text-align:right;font:13px/1.7 ui-monospace,Consolas,monospace;letter-spacing:.12em;color:#f2f0ea;text-shadow:0 0 3px #000;pointer-events:none}
+#rec b{display:inline-block;width:10px;height:10px;border-radius:50%;background:#e0362c;margin-right:8px}
+body[data-bodycam].playing #rec{display:block}
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="dot"></div>
+<div id="tip"><kbd></kbd><span></span></div>
+<div id="toast"><div><em></em><b></b></div><kbd></kbd></div>
+<div id="photo" hidden></div>
+<div id="rec"><b></b>REC<br><span id="stamp"></span><br>UNIT 03</div>
+<div id="loading" class="screen"><div class="panel"><h1>Last Lamps<span>at Hollin Yard</span></h1><div class="rule"></div><p>Opening the yard</p><div id="track"><div id="bar"></div></div></div></div>
+<div id="menu" class="screen" hidden><div class="panel">
+<h1>Last Lamps<span>at Hollin Yard</span></h1>
+<div class="rule"></div>
+<p class="intro">The power is out and the sun is going down. The chalk board by the workshop door says what needs doing.</p>
+<p class="paused">Paused. The yard will wait.</p>
+<div class="keys">
+<div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Walk</div><div><kbd>SHIFT</kbd><kbd>SPACE</kbd>Run, jump</div>
+<div><kbd>E</kbd>Take or use</div><div><kbd>LMB</kbd>Swing</div>
+<div><kbd>RMB</kbd>Zoom</div><div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>0</kbd>Tools, hands</div>
+<div><kbd>V</kbd>Weather</div><div><kbd>H</kbd>Prompts</div>
+<div><kbd>P</kbd>Photo mode</div><div><kbd>ESC</kbd>Pause</div>
+</div>
+<button id="play" class="go">Play</button>
+<div class="picture"><span>Picture</span><button data-q="high">High</button><button data-q="medium">Medium</button><button data-q="low">Low</button></div>
+<details><summary>Credits and details</summary><p>Scanned models and textures: Poly Haven (CC0). People, dog and hen: Microsoft Rocketbox (MIT). Sounds: recordings from OpenGameArt and Kenney. Mushroom by therendercode, Crow by alexanders823, Butterfly by shooter24994, Libellula dragonfly by james, all from Sketchfab, CC BY 4.0, resized for the game.</p><p id="gpu"></p></details>
+</div></div>
+<div id="end" class="screen" hidden><div class="panel"><h1>The lamps<span>are lit</span></h1><div class="rule"></div><p>The generator is running, the gate is open and you made it out before dark.</p><button id="again" class="go">Again</button></div></div>
+<div id="error" class="screen" hidden><div class="panel"><h1>Stopped<span>the game could not start</span></h1><div class="rule"></div><p id="errtext" style="white-space:pre-wrap"></p></div></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
