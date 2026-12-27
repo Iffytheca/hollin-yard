@@ -38,6 +38,7 @@ summary::-webkit-details-marker{display:none}
 #menu .paused{display:none}
 #menu.paused .paused{display:block}
 #menu.paused .intro{display:none}
+#clock,#wait{font-size:12px;opacity:.7;margin-top:10px}
 #track{height:2px;background:rgba(255,230,200,.12);margin-top:8px}
 #bar{height:100%;width:0;background:var(--amber);box-shadow:0 0 10px var(--amber);transition:width .4s var(--ease)}
 #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;transform:translate(-50%,-50%);border-radius:50%;background:rgba(255,244,228,.62);box-shadow:0 0 0 0 rgba(255,189,112,0),0 0 3px rgba(0,0,0,.7);border:0 solid rgba(255,189,112,0);pointer-events:none;opacity:0;transition:width .42s cubic-bezier(.34,1.56,.64,1),height .42s cubic-bezier(.34,1.56,.64,1),background-color .3s var(--ease),border .3s var(--ease),box-shadow .42s var(--ease),opacity .5s var(--ease)}
@@ -66,7 +67,7 @@ body[data-bodycam].playing #rec{display:block}
 <div id="toast"><div><em></em><b></b></div><kbd></kbd></div>
 <div id="photo" hidden></div>
 <div id="rec"><b></b>REC<br><span id="stamp"></span><br>UNIT 03</div>
-<div id="loading" class="screen"><div class="panel"><h1>Last Lamps<span>at Hollin Yard</span></h1><div class="rule"></div><p>Opening the yard</p><div id="track"><div id="bar"></div></div></div></div>
+<div id="loading" class="screen"><div class="panel"><h1>Last Lamps<span>at Hollin Yard</span></h1><div class="rule"></div><p id="stage">Opening the yard</p><div id="track"><div id="bar"></div></div><p id="clock"></p><p id="wait" hidden></p></div></div>
 <div id="menu" class="screen" hidden><div class="panel">
 <h1>Last Lamps<span>at Hollin Yard</span></h1>
 <div class="rule"></div>
@@ -85,6 +86,22 @@ body[data-bodycam].playing #rec{display:block}
 </div></div>
 <div id="end" class="screen" hidden><div class="panel"><h1>The lamps<span>are lit</span></h1><div class="rule"></div><p>The generator is running, the gate is open and you made it out before dark.</p><button id="again" class="go">Again</button></div></div>
 <div id="error" class="screen" hidden><div class="panel"><h1>Stopped<span>the game could not start</span></h1><div class="rule"></div><p id="errtext" style="white-space:pre-wrap"></p></div></div>
+<script>
+// runs even if the game itself never arrives
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, start = Date.now(), last = '', since = Date.now();
+  function stop(msg) { if (window.__booting === false) return; clearInterval(timer); $('loading').hidden = true; $('error').hidden = false; $('errtext').textContent = msg; }
+  addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') stop('Part of the game did not download. Check the internet connection, then reload the page.'); }, true);
+  var timer = setInterval(function () {
+    if (window.__booting === false) return clearInterval(timer);
+    var now = $('stage').textContent + $('bar').style.width;
+    if (now !== last) { last = now; since = Date.now(); }
+    $('clock').textContent = Math.round((Date.now() - start) / 1000) + ' seconds';
+    $('wait').hidden = Date.now() - since < 30000;
+    $('wait').textContent = 'Still working. The first visit can take a few minutes on some laptops. If nothing has changed after five minutes, reload the page.';
+  }, 1000);
+})();
+</script>
 <script type="module" src="game.js"></script>
 </body>
 </html>

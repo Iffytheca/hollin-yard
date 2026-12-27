@@ -42015,6 +42015,7 @@ export {
   Spherical,
   Line3,
   ShaderChunk,
+  ShaderLib,
   PMREMGenerator,
   WebGLRenderer,
   three_module_exports

@@ -88,6 +88,7 @@ import {
   SRGBColorSpace,
   Scene,
   ShaderChunk,
+  ShaderLib,
   ShaderMaterial,
   Skeleton,
   SkinnedMesh,
@@ -110,7 +111,7 @@ import {
   WebGLRenderTarget,
   WebGLRenderer,
   three_module_exports
-} from "./chunk-chunk-HCWWFPCD.js";
+} from "./chunk-chunk-B4D7DCG2.js";
 
 // node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs
 var A = class _A2 {
@@ -8083,8 +8084,41 @@ float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vnoise(p);p*=2.03;a*=.5;}return s;}
 `;
+var MAX_LAMPS = 10;
+var LAMPS = { info: [new Vector4()], data: Array.from({ length: MAX_LAMPS * 2 }, () => new Vector4()) };
+function setLamps(list) {
+  let n2 = 0;
+  for (const l2 of list) {
+    if (l2.intensity < 1e-3 || n2 >= MAX_LAMPS) continue;
+    LAMPS.data[n2 * 2].set(l2.position.x, l2.position.y, l2.position.z, l2.distance);
+    LAMPS.data[n2 * 2 + 1].set(l2.color.r * l2.intensity, l2.color.g * l2.intensity, l2.color.b * l2.intensity, 0);
+    n2++;
+  }
+  LAMPS.info[0].x = n2;
+}
 function installShaderPatches() {
   const C2 = ShaderChunk;
+  for (const k2 of ["standard", "physical", "lambert", "phong", "toon"]) Object.assign(ShaderLib[k2].uniforms, { uLampInfo: { value: LAMPS.info }, uLampData: { value: LAMPS.data } });
+  C2.lights_pars_begin += `
+    uniform vec4 uLampInfo[1];
+    uniform vec4 uLampData[${MAX_LAMPS * 2}];
+  `;
+  const mark = "#if ( NUM_RECT_AREA_LIGHTS > 0 ) && defined( RE_Direct_RectArea )";
+  if (!C2.lights_fragment_begin.includes(mark)) throw new Error("lighting patch no longer fits this three.js");
+  C2.lights_fragment_begin = C2.lights_fragment_begin.replace(mark, `#if defined( RE_Direct )
+    { int lampCount = int(uLampInfo[0].x);
+      for (int i = 0; i < lampCount; i++) {
+        vec4 at = uLampData[i * 2];
+        vec3 lv = (viewMatrix * vec4(at.xyz, 1.0)).xyz - geometryPosition;
+        float d = length(lv);
+        directLight.direction = lv / max(d, 0.0001);
+        directLight.color = uLampData[i * 2 + 1].rgb * getDistanceAttenuation(d, at.w, 2.0);
+        directLight.visible = true;
+        RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+      }
+    }
+  #endif
+  ` + mark);
   const src = C2.shadowmap_pars_fragment;
   const a2 = src.indexOf("#elif defined( SHADOWMAP_TYPE_PCF_SOFT )"), b2 = src.indexOf("#elif defined( SHADOWMAP_TYPE_VSM )");
   if (a2 < 0 || b2 < 0) return;
@@ -9649,14 +9683,14 @@ var GLTFCubicSplineInterpolant = class extends Interpolant {
     }
     return result;
   }
-  interpolate_(i1, t0, t2, t1) {
+  interpolate_(i1, t02, t2, t1) {
     const result = this.resultBuffer;
     const values = this.sampleValues;
     const stride = this.valueSize;
     const stride2 = stride * 2;
     const stride3 = stride * 3;
-    const td = t1 - t0;
-    const p2 = (t2 - t0) / td;
+    const td = t1 - t02;
+    const p2 = (t2 - t02) / td;
     const pp = p2 * p2;
     const ppp = pp * p2;
     const offset1 = i1 * stride3;
@@ -9677,8 +9711,8 @@ var GLTFCubicSplineInterpolant = class extends Interpolant {
 };
 var _quaternion = new Quaternion();
 var GLTFCubicSplineQuaternionInterpolant = class extends GLTFCubicSplineInterpolant {
-  interpolate_(i1, t0, t2, t1) {
-    const result = super.interpolate_(i1, t0, t2, t1);
+  interpolate_(i1, t02, t2, t1) {
+    const result = super.interpolate_(i1, t02, t2, t1);
     _quaternion.fromArray(result).normalize().toArray(result);
     return result;
   }
@@ -12750,7 +12784,12 @@ uniform sampler2D tDepth; uniform mat4 projInv; uniform mat4 camWorld;
 vec3 viewPos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 p = projInv*vec4(uv*2.0-1.0, ${rev ? "max(d,1e-7)" : "d*2.0-1.0"}, 1.0); return p.xyz/p.w; }
 bool isSky(float d){ return ${rev ? "d <= 0.0000001" : "d >= 0.99999"}; }
 `;
-var pass = (frag, uniforms) => new ShaderMaterial({ vertexShader: VS, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
+var made = [];
+var pass = (frag, uniforms) => {
+  const m2 = new ShaderMaterial({ vertexShader: VS, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
+  made.push(m2);
+  return m2;
+};
 var u2 = (v4) => ({ value: v4 });
 function makePost(renderer, reversed) {
   const DEPTH = depthGLSL(reversed);
@@ -13203,7 +13242,15 @@ function makePost(renderer, reversed) {
     finalMat.uniforms.exposure.value = exposure;
     draw(finalMat, null);
   }
-  return { setSize, render, finish, final: finalMat, get exposure() {
+  function compile() {
+    for (const m2 of made) {
+      quad.material = m2;
+      renderer.setRenderTarget(m2 === finalMat ? null : scene);
+      renderer.compile(qs, qc);
+    }
+    renderer.setRenderTarget(null);
+  }
+  return { setSize, render, finish, compile, final: finalMat, get exposure() {
     return exposure;
   } };
 }
@@ -13950,7 +13997,7 @@ function makeMan(assets, scene, materials, phys, floorAt2, o2 = {}) {
   const state = { name: "idle", t: 2 };
   const route = o2.route;
   let wp = 0, speed = 0, lean = 0, lift = 0;
-  let blink = 2, blinkT = -1, look = 0, eyeLook = 0, pointW = 0, t0 = 0, phase = 0;
+  let blink = 2, blinkT = -1, look = 0, eyeLook = 0, pointW = 0, t02 = 0, phase = 0;
   let alert = null, startle = 0, stepSide = 0;
   let rag = null, recover = 0;
   const saved = /* @__PURE__ */ new Map();
@@ -14038,7 +14085,7 @@ function makeMan(assets, scene, materials, phys, floorAt2, o2 = {}) {
       if (root.position.distanceTo(at) < 11) alert = { at: at.clone(), t: 0, delay: 0.14 + Math.random() * 0.14, loud };
     },
     update(dt, player, target, onStep) {
-      t0 += dt;
+      t02 += dt;
       if (rag) {
         driveRagdoll(dt);
         return;
@@ -14094,8 +14141,8 @@ function makeMan(assets, scene, materials, phys, floorAt2, o2 = {}) {
       turn(pelvis, fwd, Math.sin(phase) * 0.035 * k2);
       turn(B2["Bip01 Spine"], v2.set(fwd.z, 0, -fwd.x).clone(), MathUtils.clamp(lean, -0.16, 0.16));
       turn(B2["Bip01 L Thigh"], v2.set(fwd.z, 0, -fwd.x).clone(), Math.sin(phase) * 0.03 * k2);
-      turn(pelvis, fwd, Math.sin(t0 * 0.43) * 0.02 * (1 - k2));
-      if (B2["Bip01 Spine1"]) B2["Bip01 Spine1"].scale.setScalar(1 + Math.sin(t0 * 1.7) * 6e-3);
+      turn(pelvis, fwd, Math.sin(t02 * 0.43) * 0.02 * (1 - k2));
+      if (B2["Bip01 Spine1"]) B2["Bip01 Spine1"].scale.setScalar(1 + Math.sin(t02 * 1.7) * 6e-3);
       blink -= dt;
       if (blink < 0) {
         blinkT = 0;
@@ -14133,10 +14180,10 @@ function makeMan(assets, scene, materials, phys, floorAt2, o2 = {}) {
       const d2 = v1.copy(at).sub(root.position);
       let yaw = Math.atan2(d2.x, d2.z) - root.rotation.y;
       yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-      const goal = near ? MathUtils.clamp(yaw, -1.1, 1.1) : Math.sin(t0 * 0.21) * 0.3;
+      const goal = near ? MathUtils.clamp(yaw, -1.1, 1.1) : Math.sin(t02 * 0.21) * 0.3;
       eyeLook += (goal - eyeLook) * Math.min(1, dt * 16);
       look += (goal - look) * Math.min(1, dt * 3.5);
-      const saccade = Math.floor(t0 * 1.4), dart = Math.sin(saccade * 91.7) * 0.5 * 0.14;
+      const saccade = Math.floor(t02 * 1.4), dart = Math.sin(saccade * 91.7) * 0.5 * 0.14;
       for (const n2 of ["Bip01 LEye", "Bip01 REye"]) turn(B2[n2], UP, MathUtils.clamp(eyeLook - look + dart, -0.3, 0.3));
       turn(B2["Bip01 Spine2"], UP, look * 0.2);
       turn(neck, UP, look * 0.35);
@@ -15579,15 +15626,16 @@ function makeFall(n2, snow) {
 function makeWeather(scene, o2) {
   const rain = makeFall(o2.low ? 2500 : 7e3, false), snow = makeFall(o2.low ? 1500 : 4500, true);
   scene.add(rain, snow);
-  const flash = new DirectionalLight(12570879, 0);
-  flash.position.set(6, 20, -10);
-  scene.add(flash);
+  const flash = { intensity: 0 };
   let kind = "clear", next = 8, pending = -1;
   const k2 = { rain: 0, snow: 0, heat: 0, dawn: 0 };
   const W2 = {
     k: k2,
     get kind() {
       return kind;
+    },
+    get flash() {
+      return flash.intensity;
     },
     set(name) {
       kind = name;
@@ -15890,7 +15938,7 @@ var fixing = (kind) => texture(64, 256, (g2) => {
   screw(g2, 32, 34, 24, kind);
 });
 function addLabels(scene) {
-  const ray = new Raycaster(), made = [];
+  const ray = new Raycaster(), made2 = [];
   scene.updateMatrixWorld(true);
   const solid = [];
   scene.traverse((o2) => {
@@ -15908,7 +15956,7 @@ function addLabels(scene) {
     m2.receiveShadow = true;
     m2.userData.noBatch = true;
     scene.add(m2);
-    made.push(m2);
+    made2.push(m2);
     return { mesh: m2, object: hit.object };
   };
   const V6 = (x2, y2, z2) => new Vector3(x2, y2, z2), east = V6(-1, 0, 0), west = V6(1, 0, 0), south = V6(0, 0, -1);
@@ -15919,7 +15967,7 @@ function addLabels(scene) {
   for (const [x2, z2, dir, off] of [[9.2, -1.8, west, -0.5], [9.2, 2.2, west, -0.5], [-4, 4, east, 0.7], [-4, 5.8, east, 0.7]]) {
     for (const y2 of [2.02, 1.93, 0.42]) stick(fixing(kinds[k2++ % kinds.length]), 0.042, 0.17, V6(x2 + off + (rnd() - 0.5) * 0.02, y2 - 0.062, z2 + (rnd() - 0.5) * 0.04), dir);
   }
-  return made;
+  return made2;
 }
 
 // src/game.js
@@ -15931,11 +15979,26 @@ var QUALITY = {
   low: { inner: 1, maxH: 620, ao: false, vol: 0, taa: false, mb: false, shadow: 1024, every: 3 }
 };
 function fail(msg) {
+  window.__booting = false;
   $2("loading").hidden = true;
+  $2("menu").hidden = true;
   $2("error").hidden = false;
   $2("errtext").textContent = msg;
+  document.exitPointerLock?.();
+}
+var t0 = performance.now();
+var times = [];
+async function bootStep(text) {
+  times.push([text, Math.round(performance.now() - t0)]);
+  $2("stage").textContent = text;
+  try {
+    localStorage.setItem("hollin-boot", JSON.stringify(times));
+  } catch (e2) {
+  }
+  await new Promise((r2) => setTimeout(r2, 50));
 }
 async function main() {
+  window.__booting = true;
   installShaderPatches();
   let renderer;
   try {
@@ -15951,6 +16014,7 @@ async function main() {
   let level = /swiftshader|llvmpipe|software/i.test(gpu) ? "low" : "high";
   try {
     level = localStorage.getItem("hollin-quality") || level;
+    if (Date.now() - localStorage.getItem("hollin-lost") < 864e5) level = "low";
   } catch (e2) {
   }
   if (new URLSearchParams(location.search).get("q")) level = new URLSearchParams(location.search).get("q");
@@ -15959,19 +16023,34 @@ async function main() {
   renderer.shadowMap.type = PCFSoftShadowMap;
   renderer.toneMapping = NoToneMapping;
   $2("view").appendChild(renderer.domElement);
+  let lost = false;
   renderer.domElement.addEventListener("webglcontextlost", (e2) => {
     e2.preventDefault();
+    lost = true;
+    window.__booting = false;
+    renderer.setAnimationLoop(null);
     try {
-      localStorage.setItem("hollin-quality", "low");
+      localStorage.setItem("hollin-lost", Date.now());
     } catch (x2) {
     }
     fail("The graphics driver stopped the page. Reload it; it will start on Low quality.");
   });
   const audio = makeAudio();
+  await bootStep("Downloading the yard");
   await NC.init();
   const assets = await loadAssets(renderer, (k2) => {
     $2("bar").style.width = (k2 * 100).toFixed(0) + "%";
   });
+  await bootStep("Building the yard");
+  const built = async () => {
+    for (; ; ) {
+      const all = renderer.info.programs || [], ready = all.filter((p2) => p2.isReady()).length;
+      if (ready >= all.length) return;
+      $2("stage").textContent = `Preparing graphics: ${ready} of ${all.length}`;
+      $2("bar").style.width = (100 * ready / all.length).toFixed(0) + "%";
+      await new Promise((r2) => setTimeout(r2, 200));
+    }
+  };
   const phys = new NC.World({ x: 0, y: -9.81, z: 0 });
   const events = new NC.EventQueue(true);
   const W2 = buildWorld(assets, phys, level);
@@ -15999,7 +16078,7 @@ async function main() {
   const rimLight = new DirectionalLight(9414911, 0.35);
   rimLight.position.set(8, 7, -5);
   scene.add(rimLight);
-  const lamps = [];
+  const lamps = [], compact = [];
   function lamp(pos, color, power, dist, o2 = {}) {
     let l2;
     if (o2.spot) {
@@ -16016,6 +16095,10 @@ async function main() {
       l2.shadow.normalBias = 0.03;
       l2.shadow.radius = 4;
       l2.shadow.camera.near = 0.1;
+    }
+    if (!o2.real) {
+      l2.layers.set(5);
+      compact.push(l2);
     }
     scene.add(l2);
     lamps.push(l2);
@@ -16037,7 +16120,7 @@ async function main() {
   };
   const lanternHang = W2.put("wooden_lantern_01", -10.9, 2.02, 6.9, 0.4, { shadow: false });
   W2.wire(V5(-10.9, 2.55, 6.9), V5(-10.9, 3.15, 6.9), 0, 8e-3);
-  const lanternLight = lamp(V5(-10.9, 2.3, 6.9), 16747056, 7, 9, { always: true, flicker: true, shadow: level === "low" ? 0 : 512 });
+  const lanternLight = lamp(V5(-10.9, 2.3, 6.9), 16747056, 7, 9, { real: true, always: true, flicker: true, shadow: level === "low" ? 0 : 512 });
   const oil = W2.put("vintage_oil_lamp", -11.95, 0.87, 3.5, 0.3, { shadow: false });
   oil.traverse((o2) => {
     if (o2.isMesh && /flame/.test(o2.name + o2.material.name)) {
@@ -16060,7 +16143,7 @@ async function main() {
       glow.push(o2.material);
     }
   });
-  const hangLight = lamp(V5(-7.6, 1.95, 4.8), 16751938, 22, 10, { spot: true, shadow: level === "low" ? 0 : 1024 });
+  const hangLight = lamp(V5(-7.6, 1.95, 4.8), 16751938, 22, 10, { real: true, spot: true, shadow: level === "low" ? 0 : 1024 });
   const tubes = [];
   {
     const f2 = W2.put("mounted_fluorescent_lights", -10.2, 2.82, 9.78, Math.PI, { node: "mounted_fluorescent_lights_d", shadow: false, keep: true });
@@ -16085,6 +16168,10 @@ async function main() {
   const bounceB = bounceA.clone();
   bounceB.position.set(-8.3, 0.35, 7.4);
   scene.add(bounceB);
+  for (const l2 of [bounceA, bounceB]) {
+    l2.layers.set(5);
+    compact.push(l2);
+  }
   {
     const zf = -21;
     W2.box(17, 5.4, 0.6, W2.M.brick, 0.5, 2.7, zf - 0.32, { solid: false, uv: 0.4 });
@@ -16364,6 +16451,9 @@ async function main() {
     cam.position.set(0, h2 / 2, 30);
     cam.lookAt(0, h2 / 2, 0);
     const rt = new WebGLRenderTarget(512, 512, { type: HalfFloatType });
+    renderer.setRenderTarget(rt);
+    await renderer.compileAsync(stage, cam);
+    await built();
     renderer.setClearColor(0, 0);
     renderer.setRenderTarget(rt);
     renderer.clear();
@@ -16679,7 +16769,7 @@ async function main() {
     if (document.hidden) {
       pause();
       renderer.setAnimationLoop(null);
-    } else {
+    } else if (!lost) {
       clock.getDelta();
       renderer.setAnimationLoop(frame);
     }
@@ -16794,6 +16884,7 @@ async function main() {
     Q2 = QUALITY[name];
     if (save) try {
       localStorage.setItem("hollin-quality", name);
+      localStorage.removeItem("hollin-lost");
     } catch (e2) {
     }
     sun.shadow.mapSize.set(Q2.shadow, Q2.shadow);
@@ -16887,6 +16978,7 @@ async function main() {
     sun.shadow.normalBias = 0.022;
     sun.shadow.needsUpdate = true;
   }
+  const boltColor = new Color(12570879), boltFrom = new Vector3(6, 20, -10);
   function setSun(k2) {
     const el = MathUtils.degToRad(17 - 14.6 * k2), az = MathUtils.degToRad(-6 - 8 * k2);
     U2.sunDir.value.set(-Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
@@ -16905,11 +16997,9 @@ async function main() {
   async function photoStart() {
     photo = true;
     running = false;
-    document.exitPointerLock?.();
-    $2("photo").hidden = false;
-    $2("photo").textContent = "Photo mode: preparing the ray tracer...";
+    setLamps([]);
     try {
-      const mod = await import("./chunk-photo-BIKMQLJC.js");
+      const mod = await import("./chunk-photo-3YWUO5UJ.js");
       if (!photo) return;
       tracer = await mod.startPhoto(renderer, scene, camera, U2, (p2) => {
         $2("photo").textContent = p2;
@@ -16933,7 +17023,7 @@ async function main() {
   }
   setQuality(level, false);
   const clock = new Clock();
-  let acc = 0, fpsT = 0, fpsN = 0, slow = 0, moteT = 0, firstFrame = true, frameN = 0, breathT = 2, dripT = 0, midgeT = 0, lastYaw = 0, tubeAge = -1, gateA = 0, gateV = 0, under = false, scraping = 0;
+  let fpsAt = 0, acc = 0, fpsT = 0, fpsN = 0, slow = 0, moteT = 0, firstFrame = true, frameN = 0, breathT = 2, dripT = 0, midgeT = 0, lastYaw = 0, tubeAge = -1, gateA = 0, gateV = 0, under = false, scraping = 0;
   const flames = [V5(-10.9, 2.27, 6.9), V5(-11.95, 1.36, 4.35)];
   const haze = new Color(0.32, 0.23, 0.2), proj = V5(0, 0, 0);
   const extra = { sun, particles: fx, lamps: [lanternLight, hangLight, ...lamps.filter((l2) => l2.userData.wall)], thick: 0, mist: 0, haze };
@@ -17232,6 +17322,13 @@ async function main() {
     indoor.value.setRGB(0.3 + U2.power.value * 0.16, 0.24 + U2.power.value * 0.11, 0.2 + U2.power.value * 0.07);
     bounceA.intensity = bounceB.intensity = sun.intensity * 0.32;
     weather2.update(dt, [lanternLight, hangLight, lamps[3]]);
+    setLamps(compact);
+    {
+      const f3 = weather2.flash, t3 = Math.min(1, f3);
+      rimLight.intensity = 0.35 + 0.4 * dusk + f3;
+      rimLight.color.setHex(9414911).lerp(boltColor, t3);
+      rimLight.position.set(8, 7, -5).lerp(boltFrom, t3);
+    }
     const over = Math.max(k2.rain, k2.snow * 0.85);
     sky.uniforms.over.value = over;
     sky.uniforms.clear.value = k2.heat;
@@ -17500,9 +17597,13 @@ async function main() {
     mirror.render(camera, level !== "low" && !under);
     post.render(scene, camera, Q2, rdt, extra);
     firstFrame = false;
-    if (running && autoQ && rdt < 0.049) {
-      fpsT += rdt;
-      fpsN++;
+    if (running && autoQ) {
+      const now2 = performance.now(), gap2 = (now2 - fpsAt) / 1e3;
+      fpsAt = now2;
+      if (gap2 < 1.5) {
+        fpsT += gap2;
+        fpsN++;
+      }
       if (fpsT > 3) {
         const fps = fpsN / fpsT;
         fpsT = 0;
@@ -17513,25 +17614,36 @@ async function main() {
           slow = 0;
         }
       }
-    } else if (running && autoQ) {
-      fpsT += rdt;
-      fpsN++;
     }
   }
   for (let i2 = 0; i2 < 90; i2++) phys.step();
   envRT = pmrem.fromCubemap(probeRT.texture);
   scene.environment = envRT.texture;
+  scene.traverse((o2) => {
+    for (const m2 of [].concat(o2.material || [])) if (m2.transparent && m2.side === DoubleSide) m2.forceSinglePass = true;
+  });
+  await bootStep("Preparing graphics");
   renderer.setRenderTarget(probeRT, 0);
-  await renderer.compileAsync(scene, camera);
+  const compiling = renderer.compileAsync(scene, camera);
+  await built();
+  await compiling;
   renderer.setRenderTarget(null);
+  await bootStep("Preparing the picture");
+  post.compile();
+  await built();
+  await bootStep("Drawing the first view");
+  if (lost) return;
   update(0.016);
   sky.step(true);
   capture();
   probeDirty = 3;
   renderer.setAnimationLoop(frame);
+  await bootStep("Ready");
+  if (lost) return;
+  window.__booting = false;
   $2("loading").hidden = true;
   $2("menu").hidden = false;
-  $2("gpu").textContent = "Graphics: " + gpu + (assets.failed.length ? ". Missing files: " + assets.failed.join(", ") : "");
+  $2("gpu").textContent = "Ready in " + Math.round((performance.now() - t0) / 1e3) + " s. Graphics: " + gpu + (assets.failed.length ? ". Missing files: " + assets.failed.join(", ") : "");
   window.__game = {
     secrets,
     hens,
