@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!--cpg-intro-start--><script>
-/* CPG-INTRO v2 - Confused Penguin Games
+/* CPG-INTRO v3 - Confused Penguin Games
    Penguin picture: Kenney "Animal Pack Redux" (CC0). Music: Kenney "Music Jingles", pizzicato (CC0).
    Any click, tap, key or gamepad button skips. Shows once per browser tab. */
 (function () {
@@ -55,6 +55,9 @@
   }
 
   function run() {
+    if (done) return;
+    /* the sounds and timers would all fire at once while the game is still loading, so wait for it */
+    if (d.readyState === "loading") { hint.textContent = "loading the game..."; d.addEventListener("DOMContentLoaded", run, { once: true }); return; }
     startedAt = Date.now();
     hint.textContent = "click or press a key to skip";
     box.className = "run";
@@ -102,6 +105,7 @@
     hint = box.querySelector(".h");
 
     /* Browsers only allow sound after a click or key press. If sound is blocked, wait for one. */
+    hint.textContent = "loading the game...";
     var probe = new Audio(SND[0]);
     probe.volume = 0;
     var go = function (ok) {
@@ -127,10 +131,10 @@
   }
 
   EVENTS.forEach(function (n) { w.addEventListener(n, swallow, { capture: true, passive: false }); });
-  if (d.body) build();
-  else d.addEventListener("DOMContentLoaded", build);
+  build(); /* at once: waiting for the whole game to load put the intro after the menu */
 })();
 </script><!--cpg-intro-end-->
+
 
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
